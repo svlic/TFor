@@ -1,4 +1,26 @@
-from tfor.filters import MessageFields, evaluate_filters
+from types import SimpleNamespace
+
+import pytest
+
+from tfor.filters import MessageFields, classify_media, evaluate_filters
+
+
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        ({}, None),
+        ({"photo": True}, None),
+        ({"media": False, "document": True}, None),
+        ({"media": True}, "other"),
+        ({"media": True, "photo": True, "video": True}, "photo"),
+        ({"media": True, "video": True, "voice": True}, "video"),
+        ({"media": True, "voice": True, "audio": True, "document": True}, "voice"),
+        ({"media": True, "audio": True, "document": True}, "audio"),
+        ({"media": True, "photo": False, "document": True}, "document"),
+    ],
+)
+def test_media_classification_preserves_priority(attributes: dict, expected: str | None) -> None:
+    assert classify_media(SimpleNamespace(**attributes)) == expected
 
 
 def step(kind: str, field: str, mode: str, values: list[str], position: int) -> dict:

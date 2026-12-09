@@ -82,14 +82,7 @@ def evaluate_filters(steps: list[dict[str, Any]], fields: MessageFields) -> tupl
 def classify_media(message: Any) -> str | None:
     if not getattr(message, "media", None):
         return None
-    if getattr(message, "photo", None):
-        return "photo"
-    if getattr(message, "video", None):
-        return "video"
-    if getattr(message, "voice", None):
-        return "voice"
-    if getattr(message, "audio", None):
-        return "audio"
-    if getattr(message, "document", None):
-        return "document"
+    for media_type in ("photo", "video", "voice", "audio", "document"):
+        if getattr(message, media_type, None):
+            return media_type
     return "other"
