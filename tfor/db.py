@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
-def utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def utcnow(offset: timedelta = timedelta()) -> str:
+    return (datetime.now(timezone.utc) + offset).isoformat()
 
 
 class Database:
@@ -307,7 +307,7 @@ class Database:
         message_id: int,
         grouped_id: int | None,
     ) -> int:
-        available_at = (datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)).isoformat()
+        available_at = utcnow(timedelta(seconds=delay_seconds))
         with self.connect() as conn:
             cursor = conn.execute(
                 "INSERT INTO deferred_jobs(created_at,available_at,account_id,rule_id,source_chat_id,"
@@ -318,7 +318,7 @@ class Database:
 
     def claim_deferred_jobs(self, limit: int = 20, lease_seconds: int = 300) -> list[dict[str, Any]]:
         now = utcnow()
-        leased_until = (datetime.now(timezone.utc) + timedelta(seconds=lease_seconds)).isoformat()
+        leased_until = utcnow(timedelta(seconds=lease_seconds))
         with self.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM deferred_jobs WHERE available_at<=? ORDER BY available_at,id LIMIT ?",
@@ -332,7 +332,7 @@ class Database:
         return [dict(row) for row in rows]
 
     def reschedule_deferred_job(self, job_id: int, delay_seconds: int) -> None:
-        available_at = (datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)).isoformat()
+        available_at = utcnow(timedelta(seconds=delay_seconds))
         with self.connect() as conn:
             conn.execute("UPDATE deferred_jobs SET available_at=? WHERE id=?", (available_at, job_id))
 
@@ -377,7 +377,7 @@ class Database:
         return result_rows
 
     def dashboard(self) -> dict[str, Any]:
-        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        since = utcnow(-timedelta(hours=24))
         with self.connect() as conn:
             account = conn.execute(
                 "SELECT COUNT(*) total, COALESCE(SUM(status='online'),0) online FROM accounts WHERE archived=0"
@@ -399,7 +399,7 @@ class Database:
         return {"accounts": dict(account), "rules": dict(rules), "received": received, **stats, "errors": errors}
 
     def cleanup(self, retention_days: int = 3) -> None:
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
+        cutoff = utcnow(-timedelta(days=retention_days))
         with self.connect() as conn:
             conn.execute("DELETE FROM processing_logs WHERE created_at < ?", (cutoff,))
             conn.execute("DELETE FROM source_events WHERE created_at < ?", (cutoff,))

@@ -32,15 +32,18 @@ def test_duplicate_rules_are_preserved_and_account_archive_disables_them(tmp_pat
     }
     first = db.save_rule(data, [])
     second = db.save_rule(data, [])
+    db.save_rule({**data, "name": "other source", "source_chat_id": -1009}, [])
+    db.save_rule({**data, "name": "disabled same source", "enabled": 0}, [])
 
     assert first != second
-    assert len(db.rules_for_source(account_id, -1001)) == 2
+    assert [rule["id"] for rule in db.rules_for_source(account_id, -1001)] == [second, first]
     assert db.rule(first)["captioned_media_only"] == 1
 
     db.archive_account(account_id)
 
     assert db.account(account_id)["archived"] == 1
     assert all(rule["enabled"] == 0 for rule in db.rules(account_id))
+    assert db.rules_for_source(account_id, -1001) == []
 
 
 def test_account_restore_preserves_each_rules_previous_enabled_state(tmp_path: Path) -> None:
