@@ -5,9 +5,10 @@ import json
 import logging
 import re
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, Request
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -268,43 +269,45 @@ def parse_filters(raw: str) -> list[dict[str, object]]:
     return result
 
 
-async def save_rule_from_form(
-    rule_id: int | None,
-    name: str,
-    account_id: int,
-    source_chat_id: int,
-    target_chat_id: int,
-    send_mode: str,
-    delay_seconds: int,
-    allowed_media: list[str],
-    captioned_media_only: bool,
-    enabled: bool,
-    filters_json: str,
-) -> RedirectResponse:
+@dataclass(slots=True)
+class RuleForm:
+    name: str = Form(...)
+    account_id: int = Form(...)
+    source_chat_id: int = Form(...)
+    target_chat_id: int = Form(...)
+    send_mode: str = Form(...)
+    delay_seconds: int = Form(0)
+    allowed_media: list[str] = Form(default=[])
+    captioned_media_only: bool = Form(False)
+    enabled: bool = Form(False)
+    filters_json: str = Form("[]")
+
+
+async def save_rule_from_form(rule_id: int | None, form: RuleForm) -> RedirectResponse:
     try:
-        if send_mode not in ("auto", "forward", "copy"):
+        if form.send_mode not in ("auto", "forward", "copy"):
             raise ValueError("发送模式无效")
-        if delay_seconds < 0:
+        if form.delay_seconds < 0:
             raise ValueError("延迟秒数不能小于 0")
-        source = await manager.resolve_chat(account_id, source_chat_id)
-        target = await manager.resolve_chat(account_id, target_chat_id)
+        source = await manager.resolve_chat(form.account_id, form.source_chat_id)
+        target = await manager.resolve_chat(form.account_id, form.target_chat_id)
         db.save_rule(
             {
-                "name": name.strip(),
-                "account_id": account_id,
+                "name": form.name.strip(),
+                "account_id": form.account_id,
                 "source_chat_id": source["id"],
                 "source_name": source["name"],
                 "source_type": source["type"],
                 "target_chat_id": target["id"],
                 "target_name": target["name"],
                 "target_type": target["type"],
-                "send_mode": send_mode,
-                "delay_seconds": delay_seconds,
-                "allowed_media": [m for m in allowed_media if m in MEDIA_TYPES],
-                "captioned_media_only": int(captioned_media_only),
-                "enabled": int(enabled),
+                "send_mode": form.send_mode,
+                "delay_seconds": form.delay_seconds,
+                "allowed_media": [m for m in form.allowed_media if m in MEDIA_TYPES],
+                "captioned_media_only": int(form.captioned_media_only),
+                "enabled": int(form.enabled),
             },
-            parse_filters(filters_json),
+            parse_filters(form.filters_json),
             rule_id,
         )
         return redirect("/rules", "规则已保存并实时生效")
@@ -314,29 +317,13 @@ async def save_rule_from_form(
 
 
 @app.post("/rules")
-async def create_rule(
-    name: str = Form(...), account_id: int = Form(...), source_chat_id: int = Form(...),
-    target_chat_id: int = Form(...), send_mode: str = Form(...), delay_seconds: int = Form(0),
-    allowed_media: list[str] = Form(default=[]), captioned_media_only: bool = Form(False),
-    enabled: bool = Form(False), filters_json: str = Form("[]"),
-) -> RedirectResponse:
-    return await save_rule_from_form(
-        None, name, account_id, source_chat_id, target_chat_id, send_mode, delay_seconds,
-        allowed_media, captioned_media_only, enabled, filters_json,
-    )
+async def create_rule(form: RuleForm = Depends()) -> RedirectResponse:
+    return await save_rule_from_form(None, form)
 
 
 @app.post("/rules/{rule_id}")
-async def update_rule(
-    rule_id: int, name: str = Form(...), account_id: int = Form(...), source_chat_id: int = Form(...),
-    target_chat_id: int = Form(...), send_mode: str = Form(...), delay_seconds: int = Form(0),
-    allowed_media: list[str] = Form(default=[]), captioned_media_only: bool = Form(False),
-    enabled: bool = Form(False), filters_json: str = Form("[]"),
-) -> RedirectResponse:
-    return await save_rule_from_form(
-        rule_id, name, account_id, source_chat_id, target_chat_id, send_mode, delay_seconds,
-        allowed_media, captioned_media_only, enabled, filters_json,
-    )
+async def update_rule(rule_id: int, form: RuleForm = Depends()) -> RedirectResponse:
+    return await save_rule_from_form(rule_id, form)
 
 
 @app.post("/rules/{rule_id}/toggle")
