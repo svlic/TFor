@@ -272,6 +272,49 @@ def test_long_slow_mode_wait_is_shared_by_target(tmp_path: Path) -> None:
     assert calls == 1
 
 
+def test_retry_shares_inline_wait_limit_across_flood_and_slow_mode_errors(tmp_path: Path) -> None:
+    manager = TelegramManager(Database(tmp_path / "test.db"), inline_flood_wait_seconds=10)
+    outcomes = [
+        errors.FloodWaitError(request=None, capture=0),
+        errors.SlowModeWaitError(request=None, capture=0),
+        errors.FloodPremiumWaitError(request=None, capture=0),
+        errors.SlowModeWaitError(request=None, capture=0),
+    ]
+    calls = 0
+
+    async def fail_every_time() -> None:
+        nonlocal calls
+        exc = outcomes[calls]
+        calls += 1
+        raise exc
+
+    async def run() -> None:
+        try:
+            await manager._retry(fail_every_time, slow_mode_key=(1, -1003))
+        except errors.SlowModeWaitError:
+            pass
+        else:
+            raise AssertionError("超过 3 次短等待重试后应抛出原异常")
+
+    asyncio.run(run())
+
+    assert calls == 4
+    assert (1, -1003) in manager.target_waits
+
+    flood_only_calls = 0
+
+    async def flood_then_succeed() -> str:
+        nonlocal flood_only_calls
+        flood_only_calls += 1
+        if flood_only_calls == 1:
+            raise errors.FloodWaitError(request=None, capture=0)
+        return "ok"
+
+    assert asyncio.run(manager._retry(flood_then_succeed, slow_mode_key=(1, -1004))) == "ok"
+    assert flood_only_calls == 2
+    assert (1, -1004) not in manager.target_waits
+
+
 def test_album_can_forward_only_the_media_with_caption(tmp_path: Path) -> None:
     db = Database(tmp_path / "test.db")
     db.initialize()

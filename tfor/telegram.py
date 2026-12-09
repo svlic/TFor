@@ -555,16 +555,9 @@ class TelegramManager:
                         await asyncio.sleep(remaining)
                     self.target_waits.pop(slow_mode_key, None)
                 return await operation()
-            except errors.SlowModeWaitError as exc:
-                if slow_mode_key:
+            except (errors.SlowModeWaitError, errors.FloodWaitError, errors.FloodPremiumWaitError) as exc:
+                if slow_mode_key and isinstance(exc, errors.SlowModeWaitError):
                     self.target_waits[slow_mode_key] = time.monotonic() + exc.seconds
-                if exc.seconds > self.inline_flood_wait_seconds:
-                    raise DeferredFloodWait(exc.seconds) from exc
-                flood_waits += 1
-                if flood_waits > 3:
-                    raise
-                await asyncio.sleep(exc.seconds)
-            except (errors.FloodWaitError, errors.FloodPremiumWaitError) as exc:
                 if exc.seconds > self.inline_flood_wait_seconds:
                     raise DeferredFloodWait(exc.seconds) from exc
                 flood_waits += 1
