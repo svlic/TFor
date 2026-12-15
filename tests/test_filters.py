@@ -117,6 +117,7 @@ def test_unicode_compatibility_and_composition_for_matching() -> None:
         for original, value in (
             ("ＡｂＣ：１２", "abc:12"),
             ("𝐀𝒃𝘊", "abc"),
+            ("𝟙𝟧𝟽 𝟱𝟘𝟎𝟎 𝟓𝒌 𝟣𝐭𝟹𝐤", "157 5000 5k 1t3k"),
             ("oﬃce", "office"),
             ("cafe\u034f\u0301", "café"),
             ("外省：🉑️", "外省:可"),
