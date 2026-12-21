@@ -23,11 +23,11 @@ TFor 使用 Telethon 用户账号（非 Bot）转发 Telegram 消息。单个 Uv
 
 ## 运行与验证
 
-依赖固定在 `requirements.txt`；当前仅配置 pytest，无 lint、formatter 或类型检查命令。
+生产依赖固定在 `requirements.txt`，测试额外需要的 pytest 与 httpx 在 `requirements-dev.txt`；当前仅配置 pytest，无 lint、formatter 或类型检查命令。
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt
 
 # 使用新建的独立数据库，避免连接真实账号。
 TFOR_DATABASE_PATH=/tmp/tfor-dev.db .venv/bin/uvicorn tfor.main:app --host 127.0.0.1 --port 8000

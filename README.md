@@ -136,6 +136,9 @@ uvicorn tfor.main:app --host 127.0.0.1 --port 8000
 
 ## 测试
 
+测试依赖（pytest、httpx）不包含在运行所需的 `requirements.txt` 中，先安装开发依赖：
+
 ```bash
+pip install -r requirements-dev.txt
 pytest
 ```
