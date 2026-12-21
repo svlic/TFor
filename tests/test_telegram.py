@@ -2,7 +2,8 @@ import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
-from telethon import errors
+import pytest
+from telethon import errors, types
 
 from tfor.db import Database
 from tfor.telegram import DeferredFloodWait, TelegramManager
@@ -29,6 +30,30 @@ class TrackingManager(TelegramManager):
         await asyncio.sleep(0.01)
         self.running -= 1
         return True
+
+
+def make_rule(account_id: int, **overrides: object) -> dict[str, object]:
+    rule: dict[str, object] = {
+        "name": "route",
+        "account_id": account_id,
+        "source_chat_id": -1001,
+        "source_name": "Source",
+        "source_type": "channel",
+        "target_chat_id": -1002,
+        "target_name": "Target",
+        "target_type": "group",
+        "send_mode": "forward",
+        "delay_seconds": 0,
+        "allowed_media": [],
+        "captioned_media_only": 0,
+        "enabled": 1,
+    }
+    rule.update(overrides)
+    return rule
+
+
+async def get_sender() -> None:
+    return None
 
 
 def test_rule_processing_respects_concurrency_limit(tmp_path: Path) -> None:
@@ -183,33 +208,13 @@ def test_long_flood_wait_is_persisted_for_later_retry(tmp_path: Path) -> None:
     db = Database(tmp_path / "test.db")
     db.initialize()
     account_id = db.create_account("A", "+100", 123, "hash")
-    rule_id = db.save_rule(
-        {
-            "name": "route",
-            "account_id": account_id,
-            "source_chat_id": -1001,
-            "source_name": "Source",
-            "source_type": "channel",
-            "target_chat_id": -1002,
-            "target_name": "Target",
-            "target_type": "group",
-            "send_mode": "forward",
-            "delay_seconds": 0,
-            "allowed_media": [],
-            "captioned_media_only": 0,
-            "enabled": 1,
-        },
-        [],
-    )
+    rule_id = db.save_rule(make_rule(account_id), [])
 
     class FloodedClient:
         async def forward_messages(self, target: int, messages: list[object], from_peer: int) -> None:
             raise errors.FloodWaitError(request=None, capture=120)
 
     message = SimpleNamespace(message="hello", sender_id=7, media=None)
-
-    async def get_sender() -> None:
-        return None
 
     message.get_sender = get_sender
     manager = TelegramManager(db, inline_flood_wait_seconds=60)
@@ -320,22 +325,7 @@ def test_album_can_forward_only_the_media_with_caption(tmp_path: Path) -> None:
     db.initialize()
     account_id = db.create_account("A", "+100", 123, "hash")
     rule_id = db.save_rule(
-        {
-            "name": "captioned album media",
-            "account_id": account_id,
-            "source_chat_id": -1001,
-            "source_name": "Source",
-            "source_type": "channel",
-            "target_chat_id": -1002,
-            "target_name": "Target",
-            "target_type": "group",
-            "send_mode": "forward",
-            "delay_seconds": 0,
-            "allowed_media": ["photo"],
-            "captioned_media_only": 1,
-            "enabled": 1,
-        },
-        [],
+        make_rule(account_id, name="captioned album media", allowed_media=["photo"], captioned_media_only=1), []
     )
     forwarded: list[object] = []
 
@@ -345,9 +335,6 @@ def test_album_can_forward_only_the_media_with_caption(tmp_path: Path) -> None:
             assert from_peer == -1001
             forwarded.extend(messages)
             return SimpleNamespace(id=101)
-
-    async def get_sender() -> None:
-        return None
 
     messages = [
         SimpleNamespace(id=10, message="", sender_id=7, media=object(), photo=object(), get_sender=get_sender),
@@ -390,28 +377,11 @@ def test_immediate_album_rules_share_one_message_fetch(tmp_path: Path) -> None:
     db = Database(tmp_path / "test.db")
     db.initialize()
     account_id = db.create_account("A", "+100", 123, "hash")
-    rule = {
-        "name": "album route",
-        "account_id": account_id,
-        "source_chat_id": -1001,
-        "source_name": "Source",
-        "source_type": "channel",
-        "target_chat_id": -1002,
-        "target_name": "Target",
-        "target_type": "group",
-        "send_mode": "forward",
-        "delay_seconds": 0,
-        "allowed_media": ["photo"],
-        "captioned_media_only": 0,
-        "enabled": 1,
-    }
+    rule = make_rule(account_id, name="album route", allowed_media=["photo"])
     db.save_rule(rule, [])
     db.save_rule({**rule, "name": "second album route", "target_chat_id": -1003}, [])
     fetches = 0
     forwards = 0
-
-    async def get_sender() -> None:
-        return None
 
     album = [
         SimpleNamespace(
@@ -467,22 +437,7 @@ def test_filtered_media_does_not_send_its_caption(tmp_path: Path) -> None:
     db.initialize()
     account_id = db.create_account("A", "+100", 123, "hash")
     rule_id = db.save_rule(
-        {
-            "name": "video only",
-            "account_id": account_id,
-            "source_chat_id": -1001,
-            "source_name": "Source",
-            "source_type": "channel",
-            "target_chat_id": -1002,
-            "target_name": "Target",
-            "target_type": "group",
-            "send_mode": "copy",
-            "delay_seconds": 0,
-            "allowed_media": ["video"],
-            "captioned_media_only": 0,
-            "enabled": 1,
-        },
-        [],
+        make_rule(account_id, name="video only", send_mode="copy", allowed_media=["video"]), []
     )
     sent_captions: list[str | None] = []
 
@@ -499,9 +454,6 @@ def test_filtered_media_does_not_send_its_caption(tmp_path: Path) -> None:
 
         async def send_message(self, *_: object, **__: object) -> object:
             raise AssertionError("被过滤媒体的 Caption 不应单独发送")
-
-    async def get_sender() -> None:
-        return None
 
     photo = SimpleNamespace(
         id=10,
@@ -551,21 +503,7 @@ def test_album_filters_check_only_the_primary_caption(tmp_path: Path) -> None:
     db.initialize()
     account_id = db.create_account("A", "+100", 123, "hash")
     rule_id = db.save_rule(
-        {
-            "name": "primary caption",
-            "account_id": account_id,
-            "source_chat_id": -1001,
-            "source_name": "Source",
-            "source_type": "channel",
-            "target_chat_id": -1002,
-            "target_name": "Target",
-            "target_type": "group",
-            "send_mode": "forward",
-            "delay_seconds": 0,
-            "allowed_media": ["photo"],
-            "captioned_media_only": 0,
-            "enabled": 1,
-        },
+        make_rule(account_id, name="primary caption", allowed_media=["photo"]),
         [
             {
                 "kind": "blacklist",
@@ -582,9 +520,6 @@ def test_album_filters_check_only_the_primary_caption(tmp_path: Path) -> None:
         async def forward_messages(self, target: int, messages: list[object], from_peer: int) -> object:
             forwarded.extend(messages)
             return SimpleNamespace(id=101)
-
-    async def get_sender() -> None:
-        return None
 
     messages = [
         SimpleNamespace(id=10, message="", sender_id=7, media=object(), photo=object(), get_sender=get_sender),
@@ -607,6 +542,49 @@ def test_album_filters_check_only_the_primary_caption(tmp_path: Path) -> None:
     assert completed is True
     assert forwarded == messages
     assert db.logs()[0]["result"] == "success"
+
+
+def test_auto_mode_copies_when_media_filtering_changes_the_message_set(tmp_path: Path) -> None:
+    db = Database(tmp_path / "test.db")
+    db.initialize()
+    account_id = db.create_account("A", "+100", 123, "hash")
+    rule_id = db.save_rule(
+        make_rule(account_id, name="auto filtered album", send_mode="auto", allowed_media=["video"]), []
+    )
+    forward_calls = 0
+    copies: list[list[object]] = []
+
+    class AutoClient:
+        async def forward_messages(self, *_: object, **__: object) -> object:
+            nonlocal forward_calls
+            forward_calls += 1
+            return SimpleNamespace(id=200)
+
+    photo = SimpleNamespace(
+        id=10, message="caption", sender_id=7, media=object(), photo=object(), get_sender=get_sender
+    )
+    video = SimpleNamespace(
+        id=11, message="", sender_id=7, media=object(), video=object(), get_sender=get_sender
+    )
+    manager = TelegramManager(db)
+    manager.clients[account_id] = AutoClient()  # type: ignore[assignment]
+
+    async def copy_fake(_: int, __: object, ___: int, messages: list[object], text: str, primary: object) -> object:
+        copies.append(messages)
+        return SimpleNamespace(id=300)
+
+    async def fetch_messages(*_: object) -> list[object]:
+        return [photo, video]
+
+    manager._limited_copy = copy_fake  # type: ignore[method-assign]
+    manager._fetch_messages = fetch_messages  # type: ignore[method-assign]
+
+    completed = asyncio.run(manager._process_rule(account_id, rule_id, -1001, 10, 999))
+
+    assert completed is True
+    assert forward_calls == 0
+    assert copies == [[video]]
+    assert db.logs()[0]["actual_mode"] == "copy"
 
 
 def test_copy_uses_temporary_files_instead_of_loading_media_into_memory(tmp_path: Path) -> None:
@@ -638,3 +616,135 @@ def test_copy_uses_temporary_files_instead_of_loading_media_into_memory(tmp_path
     assert result.id == 11
     assert len(sent_paths) == 1
     assert not sent_paths[0].exists()
+
+
+def test_resolve_chat_characterizes_group_channel_and_private_entities(tmp_path: Path) -> None:
+    manager = TelegramManager(Database(tmp_path / "test.db"))
+
+    class EntityClient:
+        def __init__(self, entity: object) -> None:
+            self.entity = entity
+
+        def is_connected(self) -> bool:
+            return True
+
+        async def get_entity(self, _: int) -> object:
+            return self.entity
+
+    async def resolve(entity: object) -> dict[str, object]:
+        manager.clients[1] = EntityClient(entity)  # type: ignore[assignment]
+        return await manager.resolve_chat(1, 123)
+
+    broadcast = types.Channel(id=123, title="News", photo=None, date=None, broadcast=True)
+    supergroup = types.Channel(id=124, title="Group", photo=None, date=None, broadcast=False)
+    group = types.Chat(id=55, title="Plain Group", photo=None, participants_count=2, date=None, version=1)
+
+    assert asyncio.run(resolve(broadcast)) == {"id": -1000000000123, "name": "News", "type": "channel"}
+    assert asyncio.run(resolve(supergroup)) == {"id": -1000000000124, "name": "Group", "type": "supergroup"}
+    assert asyncio.run(resolve(group)) == {"id": -55, "name": "Plain Group", "type": "group"}
+
+    manager.clients[1] = EntityClient(types.User(id=77, first_name="Alice"))  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="不支持私聊"):
+        asyncio.run(manager.resolve_chat(1, 77))
+
+
+def test_connect_stores_online_session_user_and_message_handler(tmp_path: Path) -> None:
+    db = Database(tmp_path / "test.db")
+    db.initialize()
+    account_id = db.create_account("A", "+100", 123, "hash")
+    manager = TelegramManager(db)
+    user = types.User(id=42, first_name="Alice")
+
+    class FakeSession:
+        def save(self) -> str:
+            return "saved-session"
+
+    class FakeClient:
+        def __init__(self) -> None:
+            self.session = FakeSession()
+            self.event_handler = None
+            self.disconnected = False
+
+        async def connect(self) -> None:
+            return None
+
+        async def is_user_authorized(self) -> bool:
+            return True
+
+        def add_event_handler(self, handler: object, event: object) -> None:
+            self.event_handler = (handler, event)
+
+        async def get_me(self) -> object:
+            return user
+
+        async def disconnect(self) -> None:
+            self.disconnected = True
+
+    client = FakeClient()
+    manager._client = lambda _: client  # type: ignore[method-assign]
+
+    asyncio.run(manager.connect(account_id))
+
+    account = db.account(account_id)
+    assert manager.clients[account_id] is client
+    assert client.event_handler is not None
+    assert client.disconnected is False
+    assert account["status"] == "online"
+    assert account["session_string"] == "saved-session"
+    assert account["telegram_user_id"] == 42
+    assert account["telegram_name"] == "Alice"
+
+
+def test_login_start_and_password_required_states_are_preserved(tmp_path: Path) -> None:
+    db = Database(tmp_path / "test.db")
+    db.initialize()
+    account_id = db.create_account("A", "+100", 123, "hash")
+    manager = TelegramManager(db)
+
+    class LoginClient:
+        async def connect(self) -> None:
+            return None
+
+        async def send_code_request(self, phone: str) -> object:
+            assert phone == "+100"
+            return SimpleNamespace(phone_code_hash="phone-hash")
+
+        async def disconnect(self) -> None:
+            return None
+
+        async def sign_in(self, **_: object) -> None:
+            raise errors.SessionPasswordNeededError(request=None)
+
+    client = LoginClient()
+    manager._client = lambda _: client  # type: ignore[method-assign]
+
+    async def run() -> str:
+        await manager.start_login(account_id)
+        assert manager.login_clients[account_id] is client
+        assert db.account(account_id)["status"] == "code_required"
+        return await manager.submit_code(account_id, "12345")
+
+    assert asyncio.run(run()) == "password_required"
+    assert db.account(account_id)["status"] == "password_required"
+
+
+def test_network_errors_characterize_single_retry_then_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = TelegramManager(Database(tmp_path / "test.db"))
+
+    async def no_sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+
+    for error in (OSError("network"), asyncio.TimeoutError()):
+        calls = 0
+
+        async def flaky() -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise error
+            return "ok"
+
+        assert asyncio.run(manager._retry(flaky)) == "ok"
+        assert calls == 2

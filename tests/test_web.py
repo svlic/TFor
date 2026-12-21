@@ -101,3 +101,34 @@ def test_create_and_update_rule_routes_validate_and_persist(monkeypatch: pytest.
         )
         assert invalid.status_code == 303
         assert invalid.headers["location"].startswith(f"/rules/{rule_id}/edit?error=")
+
+
+def test_rule_route_redirects_malformed_filters_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tfor.main as main_module
+
+    async def fake_resolve_chat(account_id: int, chat_id: int) -> dict[str, object]:
+        return {"id": chat_id, "name": f"Chat {chat_id}", "type": "channel"}
+
+    monkeypatch.setattr(main_module.manager, "resolve_chat", fake_resolve_chat)
+
+    with TestClient(app) as client:
+        account_id = main_module.db.create_account("JsonTest", "+100", 123, "hash")
+        response = client.post(
+            "/rules",
+            data={
+                "name": "Broken filters",
+                "account_id": str(account_id),
+                "source_chat_id": "-10010",
+                "target_chat_id": "-10020",
+                "send_mode": "auto",
+                "delay_seconds": "0",
+                "allowed_media": ["photo"],
+                "enabled": "true",
+                "filters_json": "{",
+            },
+            follow_redirects=False,
+        )
+
+        assert response.status_code == 303
+        assert response.headers["location"].startswith("/rules/new?error=")
+        assert main_module.db.rules(account_id) == []
