@@ -68,7 +68,6 @@ class Database:
                     send_mode TEXT NOT NULL CHECK(send_mode IN ('auto','forward','copy')),
                     delay_seconds INTEGER NOT NULL DEFAULT 0,
                     allowed_media TEXT NOT NULL,
-                    captioned_media_only INTEGER NOT NULL DEFAULT 0,
                     enabled INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL

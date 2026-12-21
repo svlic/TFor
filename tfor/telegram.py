@@ -27,15 +27,7 @@ class DeferredFloodWait(Exception):
 
 
 def display_name(entity: Any) -> str:
-    return utils.get_display_name(entity) or getattr(entity, "title", None) or str(getattr(entity, "id", "未知"))
-
-
-def entity_type(entity: Any) -> str:
-    if isinstance(entity, types.Channel):
-        return "channel" if getattr(entity, "broadcast", False) else "supergroup"
-    if isinstance(entity, types.Chat):
-        return "group"
-    return "private"
+    return utils.get_display_name(entity) or str(getattr(entity, "id", "未知"))
 
 
 class TelegramManager:
@@ -154,7 +146,7 @@ class TelegramManager:
         else:
             await self.disconnect(account_id)
 
-    async def start_login(self, account_id: int) -> str:
+    async def start_login(self, account_id: int) -> None:
         account = self.db.account(account_id)
         if not account:
             raise ValueError("账号不存在")
@@ -162,13 +154,12 @@ class TelegramManager:
         client = self._client({**account, "session_string": ""})
         try:
             await client.connect()
-            sent = await client.send_code_request(account["phone"])
+            await client.send_code_request(account["phone"])
         except Exception:
             await client.disconnect()
             raise
         self.login_clients[account_id] = client
         self.db.update_account(account_id, status="code_required", status_detail="验证码已发送")
-        return sent.phone_code_hash
 
     async def submit_code(self, account_id: int, code: str) -> str:
         account = self.db.account(account_id)
@@ -224,8 +215,11 @@ class TelegramManager:
             entity = await client.get_entity(chat_id)
         except Exception as exc:
             raise ValueError(f"无法访问 Chat ID {chat_id}：{exc}") from exc
-        kind = entity_type(entity)
-        if kind == "private":
+        if isinstance(entity, types.Channel):
+            kind = "channel" if getattr(entity, "broadcast", False) else "supergroup"
+        elif isinstance(entity, types.Chat):
+            kind = "group"
+        else:
             raise ValueError("V1 仅支持频道和群组，不支持私聊")
         return {"id": utils.get_peer_id(entity), "name": display_name(entity), "type": kind}
 
@@ -564,7 +558,7 @@ class TelegramManager:
                 if flood_waits > 3:
                     raise
                 await asyncio.sleep(exc.seconds)
-            except (OSError, asyncio.TimeoutError):
+            except OSError:
                 attempt += 1
                 if attempt > 3:
                     raise

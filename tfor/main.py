@@ -311,7 +311,7 @@ async def save_rule_from_form(rule_id: int | None, form: RuleForm) -> RedirectRe
             rule_id,
         )
         return redirect("/rules", "规则已保存并实时生效")
-    except (ValueError, json.JSONDecodeError) as exc:
+    except ValueError as exc:
         path = f"/rules/{rule_id}/edit" if rule_id else "/rules/new"
         return redirect(path, error=str(exc))
 
